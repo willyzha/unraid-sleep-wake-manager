@@ -929,8 +929,19 @@ swm_media_count() {
       # /status/sessions lists only active playback sessions
       n=$(printf '%s' "$body" | grep -o 'MediaContainer size="[0-9]\+"' | grep -o '[0-9]\+' | head -1)
       [[ $n =~ ^[0-9]+$ ]] && echo "$n" || echo ERR ;;
-    emby|jellyfin)
+    emby)
       body=$(curl -sk -m 5 -H "X-Emby-Token: $tok" -- "$url/Sessions?api_key=$tok" 2>/dev/null) || { echo ERR; return; }
+      case $body in
+        \[*) : ;;               # a JSON array is the expected reply
+        *) echo ERR; return ;;
+      esac
+      # only sessions that are actually playing carry a NowPlayingItem
+      n=$(printf '%s' "$body" | grep -o '"NowPlayingItem"' | wc -l)
+      echo "$((n))" ;;
+    jellyfin)
+      local safe_tok=${tok//\\/\\\\}
+      safe_tok=${safe_tok//\"/\\\"}
+      body=$(curl -sk -m 5 -H "Authorization: MediaBrowser Token=\"$safe_tok\"" -- "$url/Sessions" 2>/dev/null) || { echo ERR; return; }
       case $body in
         \[*) : ;;               # a JSON array is the expected reply
         *) echo ERR; return ;;
