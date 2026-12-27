@@ -111,6 +111,7 @@ swm_defaults() {
   swm_restartContainers="" swm_healthCheck=yes
   swm_preUserScripts="" swm_postUserScripts="" swm_userScriptWarnMinutes=30 swm_userScriptCeiling=0
   swm_powerIdleW="" swm_powerSleepW=5 swm_powerRate="" swm_powerCurrency="" swm_powerCurrencySymbol=""
+  swm_mqttEnable=no swm_mqttHost="" swm_mqttPort=1883 swm_mqttUser="" swm_mqttPass="" swm_mqttTopic="unraid/sleep/state" swm_mqttDiscovery=yes
 }
 
 swm_int() { # $1 raw value, $2 fallback -> plain base-10 integer
@@ -154,6 +155,9 @@ swm_load_config() {
   swm_userScriptCeiling=$(swm_int "$swm_userScriptCeiling" 0)
   [[ -n $swm_netInterface ]] || swm_netInterface=$(swm_default_nic)
   swm_wakeLeadMinutes=$(swm_int "$swm_wakeLeadMinutes" 10)
+  swm_mqttPort=$(swm_int "$swm_mqttPort" 1883)
+  [[ $swm_mqttPort -lt 1 || $swm_mqttPort -gt 65535 ]] && swm_mqttPort=1883
+  [[ -n $swm_mqttTopic ]] || swm_mqttTopic="unraid/sleep/state"
   [[ -n $swm_netThresholdKB ]] && swm_netThresholdKB=$(swm_int "$swm_netThresholdKB" 0)
   local ck
   for ck in processList extraDisks arrayExclude pingHosts vmPolicies wolRelaySleep wolRelayWake wakeTimes sleepDays checkPoolList sleepWindows restartContainers wakeForTasks; do
@@ -2104,7 +2108,9 @@ swm_post_wake() {
     for n in $(swm_phys_nics); do ethtool -r "$n" 2>/dev/null; done
     sleep 2
   fi
-  [[ $swm_dhcpRenew == yes ]] && { /sbin/dhcpcd -n 2>/dev/null; sleep 5; }
+  if [[ $swm_dhcpRenew == yes ]]; then /sbin/dhcpcd -n 2>/dev/null; sleep 5; fi
+  echo "$(swm_now)" >"$SWM_RUN/last.wake"
+  swm_mqtt_publish waking
   [[ $swm_gpuFix == yes ]] && "$SWM_SCRIPTS/gpu-postwake.sh"
   swm_vms_restore
   swm_restart_containers
@@ -2658,6 +2664,26 @@ swm_write_status() {
 {"updated":$(swm_now),"state":"$SWM_STATE","timer":$SWM_TIMER,"idleMinutes":$swm_idleMinutes,"action":"$act","windowIdle":$SWM_WIN_IDLE,"windowNextAction":"$nxtact","nextWake":"${nw%% *}","nextWakeLabel":"$(swm_json_escape "${nw#* }")","windowState":"$winstate","windowAt":"$winat","hold":"$(swm_json_escape "${SWM_HOLD:-}")","monitor":"$( swm_monitoring && echo yes || echo no )","monitorUntil":"$(swm_int "${swm_monitorUntil:-0}" 0)","monitorDone":"$( [[ -f $SWM_RUN/monitor.done ]] && echo yes || echo no )","lastFailAt":"$(swm_int "${lfat:-0}" 0)","lastFail":"$(swm_json_escape "$lftext")","checks":$SWM_CHECKS_JSON}
 EOF
   mv -f "$SWM_RUN/status.json.tmp" "$SWM_RUN/status.json"
+  swm_mqtt_publish cycle
+}
+
+swm_mqtt_publish() { # $1 = cycle | sleep | shutdown | waking
+  [[ $swm_mqttEnable == yes && -n $swm_mqttHost ]] || return 0
+  command -v python3 >/dev/null 2>&1 || return 0
+  [[ -f $SWM_SCRIPTS/mqtt-publish.py ]] || return 0
+  local phase=${1:-cycle} ls lw
+  ls=$(head -1 "$SWM_RUN/last.suspend" 2>/dev/null || true)
+  lw=$(head -1 "$SWM_RUN/last.wake" 2>/dev/null || true)
+  SWM_MQTT_PASS="$swm_mqttPass" python3 "$SWM_SCRIPTS/mqtt-publish.py" \
+    --host "$swm_mqttHost" \
+    --port "$swm_mqttPort" \
+    --user "$swm_mqttUser" \
+    --topic "$swm_mqttTopic" \
+    --discovery "$swm_mqttDiscovery" \
+    --phase "$phase" \
+    --status-file "$SWM_RUN/status.json" \
+    --last-sleep "${ls:-0}" \
+    --last-wake "${lw:-0}" >/dev/null 2>&1 || true
 }
 
 SWM_STOP=0
@@ -3015,6 +3041,7 @@ swm_execute_sleep() { # $1 action, $2 request id or "", $3 auto or "" -> 0 slept
   local SWM_SLEEP_BY=""
   [[ -n $rid ]] && SWM_SLEEP_BY=$(swm_req_field "$rid" source)
   [[ -n $rid ]] && swm_req_update "$rid" suspending suspend "" "Entering suspend now - the server will drop off the network"
+  swm_mqtt_publish "$action"
   if swm_do_suspend "$action"; then
     echo "$(swm_now)" >"$SWM_RUN/last.suspend"
     if [[ $action == shutdown ]]; then sleep 300; return 2; fi
@@ -3031,6 +3058,7 @@ swm_execute_sleep() { # $1 action, $2 request id or "", $3 auto or "" -> 0 slept
   # machine that cannot suspend.
   [[ $swm_gpuFix == yes && $action != shutdown ]] && "$SWM_SCRIPTS/gpu-postwake.sh"
   swm_vms_restore
+  swm_mqtt_publish cycle
   if [[ $suspend_rc -eq 3 ]]; then
     SWM_EXEC_MSG="The sleep worker is stopping"
     swm_log "sleep stopped at the power boundary: $SWM_EXEC_MSG"
@@ -3598,6 +3626,21 @@ case "$1" in
     swm_neighbours_json "$2" ;;
   media-test)
     swm_media_count "$2" "$3" "$4" ;;
+  mqtt-test)
+    swm_load_config
+    [[ -n ${2:-} ]] && swm_mqttHost=$2
+    if [[ -n ${3:-} ]]; then
+      swm_mqttPort=$(swm_int "$3" 1883)
+      [[ $swm_mqttPort -lt 1 || $swm_mqttPort -gt 65535 ]] && swm_mqttPort=1883
+    fi
+    [[ ${4+x} == x ]] && swm_mqttUser=$4
+    [[ -z $swm_mqttHost ]] && { echo '{"ok":false,"error":"broker host is required"}'; exit 1; }
+    command -v python3 >/dev/null 2>&1 || { echo '{"ok":false,"error":"python3 is not installed"}'; exit 1; }
+    SWM_MQTT_PASS="${SWM_MQTT_PASS:-$swm_mqttPass}" python3 "$SWM_SCRIPTS/mqtt-publish.py" \
+      --host "$swm_mqttHost" \
+      --port "$swm_mqttPort" \
+      --user "$swm_mqttUser" \
+      --phase test ;;
   gpus)
     # read-only: which NVIDIA cards exist and whose they are right now
     swm_gpus ;;
@@ -3625,5 +3668,5 @@ case "$1" in
     swm_execute_sleep sleep "$2"
     swm_op_release ;;
   version) echo "sleepwake $version" ;;
-  *) echo "Usage: sleepwake start|stop|status|check|ready|sleep-now|inhibit <min|hold|release>|media-test <type> <url> <token>|cron-next <file>|gpus|integration <info|status|preflight|request-sleep [label]|request-status ID|latest>|version"; exit 1 ;;
+  *) echo "Usage: sleepwake start|stop|status|check|ready|sleep-now|inhibit <min|hold|release>|media-test <type> <url> <token>|mqtt-test [host] [port] [user]|cron-next <file>|gpus|integration <info|status|preflight|request-sleep [label]|request-status ID|latest>|version"; exit 1 ;;
 esac

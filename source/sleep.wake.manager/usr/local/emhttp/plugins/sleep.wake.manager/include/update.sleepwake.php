@@ -57,7 +57,8 @@ if (isset($_POST['sleepWindows']) && !isset($_POST['#default'])) {
  * page renders it back; a newline would inject a second line into the cfg. */
 foreach (['netInterface','wolOptions','service','checkArray','vmMode','gpuFix','gpuFailMode',
           'preFailMode','monitorMode','debug','notify','powerCurrency','powerCurrencySymbol',
-          'preUserScripts','postUserScripts','ollamaUrl','ollamaModel'] as $k) {
+          'preUserScripts','postUserScripts','ollamaUrl','ollamaModel',
+          'mqttHost','mqttUser','mqttPass','mqttTopic'] as $k) {
   if (isset($_POST[$k])) $_POST[$k] = trim(str_replace(['"', "'", "\n", "\r"], '', $_POST[$k]));
 }
 // VM/pool names are free text from virsh/disks.ini and can legally contain
@@ -97,9 +98,15 @@ if (isset($_POST['arrayExclude'])) {
   }
   $_POST['arrayExclude'] = implode(',', array_unique($slots));
 }
-foreach (['idleMinutes'=>30,'minSleep'=>15,'preTimeout'=>120,'holdoff'=>10,'maxSleepHours'=>0, 'userScriptWarnMinutes'=>30, 'userScriptCeiling'=>0,'wakeLeadMinutes'=>10] as $k => $dflt) {
+foreach (['idleMinutes'=>30,'minSleep'=>15,'preTimeout'=>120,'holdoff'=>10,'maxSleepHours'=>0, 'userScriptWarnMinutes'=>30, 'userScriptCeiling'=>0,'wakeLeadMinutes'=>10,'mqttPort'=>1883] as $k => $dflt) {
   if (isset($_POST[$k]) && !preg_match('/^\d+$/', $_POST[$k])) $_POST[$k] = (string)$dflt;
 }
+if (isset($_POST['mqttPort'])) {
+  $mp = (int)$_POST['mqttPort'];
+  if ($mp < 1 || $mp > 65535) $mp = 1883;
+  $_POST['mqttPort'] = (string)$mp;
+}
+if (isset($_POST['mqttTopic']) && $_POST['mqttTopic'] === '') $_POST['mqttTopic'] = 'unraid/sleep/state';
 if (isset($_POST['idleMinutes']) && (int)$_POST['idleMinutes'] < 1) $_POST['idleMinutes'] = '30';
 if (isset($_POST['preTimeout']) && (int)$_POST['preTimeout'] < 5) $_POST['preTimeout'] = '120';
 if (isset($_POST['netThresholdKB']) && $_POST['netThresholdKB'] !== '' && !preg_match('/^\d+$/', $_POST['netThresholdKB'])) $_POST['netThresholdKB'] = '';
@@ -113,7 +120,8 @@ if (isset($_POST['powerSleepW']) && $_POST['powerSleepW'] === '') $_POST['powerS
 if (isset($_POST['powerCurrencySymbol'])) $_POST['powerCurrencySymbol'] = str_replace(['"', "\r"], '', trim($_POST['powerCurrencySymbol']));
 
 foreach (['checkSSH','checkTTY','checkSMB','checkMover','autoneg','dhcpRenew',
-          'plexEnable','embyEnable','jellyfinEnable','healthCheck'] as $k) {
+          'plexEnable','embyEnable','jellyfinEnable','healthCheck',
+          'mqttEnable','mqttDiscovery'] as $k) {
   $_POST[$k] = ($_POST[$k] ?? '') === 'yes' ? 'yes' : 'no';
 }
 // media URLs/tokens: strip quotes so they can't break the key="value" cfg write

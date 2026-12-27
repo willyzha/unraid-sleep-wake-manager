@@ -198,6 +198,18 @@ function swm_summary_rows() {
       return swm_mask_url($u).(($c['ollamaModel'] ?? '') !== '' ? ', model '.$c['ollamaModel'] : '');
     }],
     ['Advanced', 'Notifications', ['notify'], function($c) { return $c['notify']; }],
+    ['Advanced', 'MQTT / Home Assistant',
+     ['mqttEnable','mqttHost','mqttPort','mqttUser','mqttPass','mqttTopic','mqttDiscovery'],
+     function($c) {
+      if (($c['mqttEnable'] ?? 'no') !== 'yes') return 'off';
+      $port = (string)($c['mqttPort'] ?? '1883');
+      $host = trim((string)($c['mqttHost'] ?? ''));
+      $h = $host === '' ? 'no host' : swm_mask_name('host', $host).':'.$port;
+      $auth = (trim((string)($c['mqttUser'] ?? '')) !== '' || (string)($c['mqttPass'] ?? '') !== '')
+        ? ', auth set' : '';
+      $disc = (($c['mqttDiscovery'] ?? 'yes') === 'yes') ? ', HA discovery on' : ', HA discovery off';
+      return 'on ('.$h.$auth.$disc.')';
+    }],
     ['Advanced', 'Debug', ['debug'], function($c) {
       $m = ['0'=>'off','1'=>'syslog and flash','2'=>'syslog','3'=>'flash','4'=>'stderr'];
       return $m[(string)$c['debug']] ?? $c['debug'];

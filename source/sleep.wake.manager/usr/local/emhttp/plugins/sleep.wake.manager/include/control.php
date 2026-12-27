@@ -82,6 +82,26 @@ switch ($_POST['action'] ?? '') {
     if ($r === 'ERR' || !preg_match('/^\d+$/', $r))
       reply(['ok'=>false,'error'=>'could not reach the server or the token was rejected']);
     reply(['ok'=>true,'count'=>(int)$r]);
+  case 'mqtt_test':
+    $host = trim(str_replace(['"', "'", "\n", "\r"], '', (string)($_POST['host'] ?? '')));
+    $port = (int)($_POST['port'] ?? 1883);
+    if ($port < 1 || $port > 65535) $port = 1883;
+    $user = trim(str_replace(['"', "'", "\n", "\r"], '', (string)($_POST['user'] ?? '')));
+    $pass = str_replace(["\n", "\r"], '', (string)($_POST['pass'] ?? ''));
+    if ($host === '') reply(['ok'=>false,'error'=>'broker host is required']);
+    $env = array_merge($_ENV, ['SWM_MQTT_PASS' => $pass, 'PATH' => getenv('PATH') ?: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin']);
+    $cmd = "$bin mqtt-test ".escapeshellarg($host).' '.escapeshellarg((string)$port).' '.escapeshellarg($user);
+    $desc = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
+    $proc = @proc_open($cmd, $desc, $pipes, null, $env);
+    if (!is_resource($proc)) reply(['ok'=>false,'error'=>'could not start MQTT test']);
+    fclose($pipes[0]);
+    $out = (string)stream_get_contents($pipes[1]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    proc_close($proc);
+    $j = json_decode(trim($out), true);
+    if (!is_array($j)) reply(['ok'=>false,'error'=>'could not test MQTT connection']);
+    reply($j);
   default:
     reply(['ok'=>false,'error'=>'unknown action']);
 }
