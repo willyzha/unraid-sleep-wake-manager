@@ -1,0 +1,201 @@
+name: Sync Personal Fork
+
+on:
+  schedule:
+    - cron: "15 8 * * *"
+  workflow_dispatch:
+    inputs:
+      force_release:
+        description: "Rebuild and release even if already up to date"
+        type: boolean
+        required: false
+        default: false
+
+concurrency:
+  group: sync-personal
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      UPSTREAM_URL: https://github.com/SpaceinvaderOne/unraid-sleep-wake-manager.git
+      ISSUE_TITLE: "[sync-personal] Needs manual intervention"
+      FEATURE_BRANCHES: "fix/jellyfin-auth-header feat/custom-gate-script"
+      LOCAL_REPO: /home/willyzha/code/unraid-sleep-wake-manager
+    steps:
+      - name: Checkout personal branch
+        uses: actions/checkout@v4
+        with:
+          ref: personal
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Configure git and fetch remotes
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B personal origin/personal
+          if git remote get-url upstream >/dev/null 2>&1; then
+            git remote set-url upstream "$UPSTREAM_URL"
+          else
+            git remote add upstream "$UPSTREAM_URL"
+          fi
+          git fetch upstream main
+          git fetch origin
+
+      - name: Fast-forward main to upstream/main
+        run: |
+          set -euo pipefail
+          if git show-ref --verify --quiet refs/remotes/origin/main; then
+            if [[ "$(git rev-parse origin/main)" != "$(git rev-parse upstream/main)" ]]; then
+              if git merge-base --is-ancestor origin/main upstream/main; then
+                git push origin upstream/main:refs/heads/main || \
+                  echo "::warning::Could not fast-forward main (e.g. workflow file changes require local push)."
+              else
+                echo "::warning::origin/main has diverged from upstream/main; skipping fast-forward."
+              fi
+            fi
+          fi
+
+      - name: Check if sync is needed
+        id: check
+        env:
+          FORCE_RELEASE: ${{ inputs.force_release }}
+        run: |
+          set -euo pipefail
+          needs_update=false
+          reasons=()
+
+          if ! git merge-base --is-ancestor upstream/main HEAD; then
+            needs_update=true
+            reasons+=("upstream/main ($(git rev-parse --short upstream/main)) has new commits")
+          fi
+
+          for fb in $FEATURE_BRANCHES; do
+            if git show-ref --verify --quiet "refs/remotes/origin/$fb"; then
+              if ! git merge-base --is-ancestor "origin/$fb" HEAD; then
+                needs_update=true
+                reasons+=("origin/$fb ($(git rev-parse --short "origin/$fb")) has new commits")
+              fi
+            fi
+          done
+
+          if [[ "$FORCE_RELEASE" == "true" ]]; then
+            needs_update=true
+            reasons+=("manual force_release requested")
+          fi
+
+          echo "needs_update=$needs_update" >> "$GITHUB_OUTPUT"
+          if [[ "$needs_update" == "false" ]]; then
+            echo "Already up to date with upstream/main and feature branches."
+          else
+            printf 'Sync needed:\n'
+            printf '  - %s\n' "${reasons[@]}"
+          fi
+
+      - name: Merge upstream and feature branches
+        id: merge
+        if: steps.check.outputs.needs_update == 'true'
+        run: |
+          set -euo pipefail
+          notify_issue() {
+            local body="$1"
+            local num
+            num=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --search "\"$ISSUE_TITLE\" in:title" --json number --jq '.[0].number // empty')
+            if [[ -n "$num" ]]; then
+              gh issue comment -R "$GITHUB_REPOSITORY" "$num" --body "$body"
+            else
+              gh issue create -R "$GITHUB_REPOSITORY" --title "$ISSUE_TITLE" --body "$body"
+            fi
+          }
+
+          merge_ref() {
+            local ref="$1"
+            if ! git merge --no-edit "$ref"; then
+              local conflicts
+              conflicts=$(git diff --name-only --diff-filter=U | sed 's/^/- `/' | sed 's/$/`/')
+              git merge --abort || true
+              local run_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+              notify_issue "$(printf 'Automated sync failed while merging `%s` into `personal` (upstream `%s`).\n\n### Conflicting files\n%s\n\n### How to resolve locally\n```bash\ncd %s && ./scripts/sync-personal.sh\n```\n\nWorkflow run: %s' "$ref" "$(git rev-parse --short upstream/main)" "${conflicts:-"(see workflow log)"}" "$LOCAL_REPO" "$run_url")"
+              exit 1
+            fi
+          }
+
+          merge_ref upstream/main
+          for fb in $FEATURE_BRANCHES; do
+            if git show-ref --verify --quiet "refs/remotes/origin/$fb"; then
+              merge_ref "origin/$fb"
+            fi
+          done
+
+      - name: Run tests
+        id: tests
+        if: steps.check.outputs.needs_update == 'true'
+        run: |
+          set -euo pipefail
+          notify_issue() {
+            local body="$1"
+            local num
+            num=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --search "\"$ISSUE_TITLE\" in:title" --json number --jq '.[0].number // empty')
+            if [[ -n "$num" ]]; then
+              gh issue comment -R "$GITHUB_REPOSITORY" "$num" --body "$body"
+            else
+              gh issue create -R "$GITHUB_REPOSITORY" --title "$ISSUE_TITLE" --body "$body"
+            fi
+          }
+
+          if ! command -v php >/dev/null 2>&1; then
+            sudo apt-get update && sudo apt-get install -y --no-install-recommends php-cli
+          fi
+
+          if ! (
+            bash tests/test_media.sh
+            bash tests/test_custom_gate.sh
+            bash tests/test_pages.sh
+            bash tests/test_check.sh
+            bash tests/test_safety_defaults.sh
+            bash tests/test_summary_php.sh
+            bash tests/test_update_php.sh
+            bash tests/test_export_php.sh
+            bash tests/test_settings_js.sh
+          ); then
+            run_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+            notify_issue "$(printf 'Automated sync merged cleanly, but one or more tests failed on `personal` (upstream `%s`).\n\nWorkflow run: %s\n\nResolve locally and run:\n```bash\ncd %s && ./scripts/sync-personal.sh\n```' "$(git rev-parse --short upstream/main)" "$run_url" "$LOCAL_REPO")"
+            exit 1
+          fi
+
+      - name: Package, stamp .plg, and push personal
+        if: steps.check.outputs.needs_update == 'true'
+        run: |
+          set -euo pipefail
+          notify_issue() {
+            local body="$1"
+            local num
+            num=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --search "\"$ISSUE_TITLE\" in:title" --json number --jq '.[0].number // empty')
+            if [[ -n "$num" ]]; then
+              gh issue comment -R "$GITHUB_REPOSITORY" "$num" --body "$body"
+            else
+              gh issue create -R "$GITHUB_REPOSITORY" --title "$ISSUE_TITLE" --body "$body"
+            fi
+          }
+
+          VER="$(date -u +%Y.%m.%d.%H%M)"
+          ./scripts/sync-personal.sh --skip-tests --no-push --version "$VER"
+
+          if ! git push origin personal; then
+            run_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+            notify_issue "$(printf 'Automated sync built release `%s` cleanly, but `git push origin personal` was rejected (often because upstream modified `.github/workflows/*`, which `GITHUB_TOKEN` cannot push).\n\nRun once locally:\n```bash\ncd %s && ./scripts/sync-personal.sh\n```\n\nWorkflow run: %s' "$VER" "$LOCAL_REPO" "$run_url")"
+            exit 1
+          fi
+
+          num=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --search "\"$ISSUE_TITLE\" in:title" --json number --jq '.[0].number // empty')
+          if [[ -n "$num" ]]; then
+            gh issue close -R "$GITHUB_REPOSITORY" "$num" --comment "Resolved by automated release \`${VER}\`."
+          fi
