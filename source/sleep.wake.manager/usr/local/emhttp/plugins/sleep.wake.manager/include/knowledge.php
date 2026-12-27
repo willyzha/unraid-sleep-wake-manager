@@ -68,6 +68,7 @@ function swm_knowledge_settings() {
     'Wake-on-LAN' => "the ethtool wol flags armed on every physical NIC at daemon start and before each sleep (default g = magic packet). The packet must go to the MAC of a port that is cabled and armed; the readiness check names them.",
     'Ollama assistant (experimental)' => "this assistant: a local Ollama URL and model. Advises only; cannot change settings.",
     'Notifications' => "when Unraid notifications are sent: wake only, both directions, or off.",
+    'MQTT / Home Assistant' => "optionally publishes retained sleep/wake status and blocking reasons (plus Home Assistant MQTT Discovery sensors) to an MQTT broker on every check cycle and around suspend/resume.",
     'Debug' => "logging destination for the daemon's debug output.",
   ];
 }

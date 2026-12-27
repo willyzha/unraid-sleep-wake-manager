@@ -150,7 +150,8 @@ $swmSectFields = [
   'post'   => ['autoneg', 'dhcpRenew', 'restartContainers', 'healthCheck', 'postUserScripts',
                'postScript', 'wolRelayWake', 'holdoff', 'notify'],
   'energy' => ['powerIdleW', 'powerSleepW', 'powerRate', 'powerCurrency', 'powerCurrencySymbol'],
-  'adv'    => ['wolOptions', 'notify', 'monitorMode', 'debug'],
+  'adv'    => ['wolOptions', 'notify', 'monitorMode', 'debug',
+               'mqttEnable', 'mqttHost', 'mqttPort', 'mqttUser', 'mqttPass', 'mqttTopic', 'mqttDiscovery'],
 ];
 $swmDefaults = @parse_ini_file("$docroot/plugins/$swm/default.cfg") ?: [];
 $swmTouched = [];
@@ -720,6 +721,21 @@ _(Notifications)_:
 > _(Unraid notifications about sleep and wake events, including why the server woke (scheduled alarm, wake-on-LAN, or other))_.
 :end
 
+_(MQTT / Home Assistant)_:
+: <span><label><input type="checkbox" name="mqttEnable" id="swm-mqtt-enable" value="yes" onchange="SwmSettings.reveals()" <?=($cfg['mqttEnable'] ?? 'no')=='yes'?'checked':''?>> _(Publish status to MQTT)_</label>
+  <span id="swm-mqtt-cfg" class="swm-inline" style="display:<?=($cfg['mqttEnable'] ?? 'no')=='yes'?'flex':'none'?>;flex-wrap:wrap;gap:6px;margin-top:6px">
+  _(broker)_ <input type="text" name="mqttHost" value="<?=htmlspecialchars($cfg['mqttHost'] ?? '')?>" placeholder="mqtt.local" style="width:150px">
+  _(port)_ <input type="number" name="mqttPort" min="1" max="65535" value="<?=htmlspecialchars($cfg['mqttPort'] ?? '1883')?>" class="narrow">
+  _(username)_ <input type="text" name="mqttUser" value="<?=htmlspecialchars($cfg['mqttUser'] ?? '')?>" placeholder="_(optional)_" style="width:110px">
+  _(password)_ <input type="password" name="mqttPass" value="<?=htmlspecialchars($cfg['mqttPass'] ?? '')?>" autocomplete="new-password" style="width:110px">
+  _(topic)_ <input type="text" name="mqttTopic" value="<?=htmlspecialchars($cfg['mqttTopic'] ?? 'unraid/sleep/state')?>" placeholder="unraid/sleep/state" style="width:165px">
+  <label><input type="checkbox" name="mqttDiscovery" value="yes" <?=($cfg['mqttDiscovery'] ?? 'yes')=='yes'?'checked':''?>> _(Home Assistant discovery)_</label>
+  <input type="button" value="_(Test)_" onclick="SwmSettings.mqttTest(this)"> <span class="swm-live" id="swm-mqtt-res"></span></span></span>
+
+:swm_mqtt_plug:
+> _(Publishes retained sleep state, countdown, and blocking reason to an MQTT broker on every check cycle and around sleep/wake transitions. With Home Assistant discovery enabled, sensor.unraid_sleep_status and sensor.unraid_status are registered automatically under the Unraid device. Password is passed via environment variable and never written to process lists or summaries)_.
+:end
+
 _(How disk activity is detected)_:
 : <span class="swm-g" data-g="_(Troubleshooting)_"></span><select name="monitorMode">
   <?=mk_option($cfg['monitorMode'], "counters", _("Read/write activity (recommended)"))?>
@@ -951,6 +967,7 @@ var SwmSettings = {
    * and would otherwise reveal a row whose owning answer was never given. */
   reveals: function() {
     $('#swm-arrayexclude').closest('dl').toggle($('#swm-checkarray').val() === 'some');
+    $('#swm-mqtt-cfg').css('display', $('#swm-mqtt-enable').is(':checked') ? 'flex' : 'none');
   },
   groups: function() {
     // Ten rows in one column reads as a list to get through. A light rule and a
@@ -1256,6 +1273,26 @@ var SwmSettings = {
         if (!r || !r.ok) res.html('<span class="swm-check-bad">&#10007; ' + SwmSettings.esc((r && r.error) || '_(failed)_') + '</span>');
         else if (r.blocked) res.html('<span class="swm-check-bad">&#10007; _(blocked)_ &mdash; ' + SwmSettings.esc(r.reason || '_(non-zero exit)_') + '</span>');
         else res.html('<span class="swm-check-ok">&#10003; _(open (sleep allowed))_</span>');
+      }, function() {
+        if (btn) btn.disabled = false;
+        res.html('<span class="swm-check-bad">&#10007; _(request failed)_</span>');
+      });
+  },
+  mqttTest: function(btn) {
+    var res = $('#swm-mqtt-res');
+    var host = $('input[name=mqttHost]').val() || '';
+    if (!host.trim()) { res.html('<span class="swm-check-bad">&#10007; _(broker host is required)_</span>'); return; }
+    if (btn) btn.disabled = true;
+    res.text('_(testing)_...');
+    SwmSettings.ctlPost({action:'mqtt_test',
+        host: host,
+        port: $('input[name=mqttPort]').val() || '1883',
+        user: $('input[name=mqttUser]').val() || '',
+        pass: $('input[name=mqttPass]').val() || ''},
+      function(r) {
+        if (btn) btn.disabled = false;
+        if (r && r.ok) res.html('<span class="swm-check-ok">&#10003; _(connected)_</span>');
+        else res.html('<span class="swm-check-bad">&#10007; ' + SwmSettings.esc((r && r.error) || '_(failed)_') + '</span>');
       }, function() {
         if (btn) btn.disabled = false;
         res.html('<span class="swm-check-bad">&#10007; _(request failed)_</span>');
