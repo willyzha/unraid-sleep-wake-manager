@@ -109,7 +109,7 @@ function swm_report_cause($k) {
   static $names = [
     'disks' => 'disk activity', 'network' => 'network traffic', 'smb' => 'open SMB files',
     'sessions' => 'a login session', 'hosts' => 'a monitored device', 'vms' => 'a virtual machine',
-    'process' => 'a watched process', 'media' => 'media streaming',
+    'process' => 'a watched process', 'media' => 'media streaming', 'custom' => 'a custom sleep gate',
     'parity' => 'a parity check or rebuild', 'mover' => 'the mover', 'pools' => 'a storage pool problem',
   ];
   return $names[$k] ?? (string)$k;

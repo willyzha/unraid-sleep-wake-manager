@@ -17,7 +17,7 @@ var SwmButton = {
   ctl: '/plugins/<?=$swm?>/include/control.php',
   csrf: '<?=htmlspecialchars($swmCsrf)?>',
   names: {inhibit:"_(Inhibit)_", schedule:"_(Schedule)_", parity:"_(Parity / rebuild)_", pools:"_(Storage pools)_", mover:"_(Mover)_",
-          vms:"_(Virtual machines)_", process:"_(Processes)_", media:"_(Media streaming)_",
+          vms:"_(Virtual machines)_", process:"_(Processes)_", media:"_(Media streaming)_", custom:"_(Custom gate)_",
           disks:"_(Disk activity)_", network:"_(Network)_", sessions:"_(User sessions)_",
           smb:"_(SMB files)_", hosts:"_(Monitored hosts)_"},
   esc: function(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function(ch) {

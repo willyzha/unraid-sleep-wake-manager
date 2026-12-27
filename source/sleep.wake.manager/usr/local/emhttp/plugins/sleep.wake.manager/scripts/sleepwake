@@ -103,6 +103,7 @@ swm_defaults() {
   swm_plexEnable=no swm_plexUrl="" swm_plexToken=""
   swm_embyEnable=no swm_embyUrl="" swm_embyKey=""
   swm_jellyfinEnable=no swm_jellyfinUrl="" swm_jellyfinKey=""
+  swm_gateScript="" swm_gateTimeout=15
   swm_gpuFix=no swm_gpuFailMode=cancel swm_wolOptions=g
   swm_preScript="" swm_preFailMode=cancel swm_preTimeout=120 swm_postScript=""
   swm_wolRelaySleep="" swm_wolRelayWake="" swm_holdoff=10 swm_notify=wake
@@ -149,6 +150,9 @@ swm_load_config() {
   swm_maxSleepHours=$(swm_int "$swm_maxSleepHours" 0)
   swm_preTimeout=$(swm_int "$swm_preTimeout" 120)
   [[ $swm_preTimeout -lt 5 ]] && swm_preTimeout=120
+  swm_gateTimeout=$(swm_int "$swm_gateTimeout" 15)
+  [[ $swm_gateTimeout -lt 1 ]] && swm_gateTimeout=15
+  [[ $swm_gateTimeout -gt 60 ]] && swm_gateTimeout=60
   swm_holdoff=$(swm_int "$swm_holdoff" 10)
   swm_userScriptWarnMinutes=$(swm_int "$swm_userScriptWarnMinutes" 30)
   swm_userScriptCeiling=$(swm_int "$swm_userScriptCeiling" 0)
@@ -980,6 +984,53 @@ swm_gate_media() {
     elif [[ ${SWM_OBSERVE:-0} != 1 ]]; then rm -f "$SWM_RUN/media-jellyfin.logged"; fi
   fi
   return 0
+}
+
+swm_gate_custom() {
+  [[ -n $swm_gateScript ]] || return 0
+  local tag="$$.$RANDOM"
+  local sp="$SWM_EXEC/gateCheck.$tag"
+  local out="$SWM_EXEC/gateCheck.$tag.out"
+  mkdir -p "$SWM_EXEC" 2>/dev/null
+  if ! swm_materialize_script "$swm_gateScript" "$sp" >/dev/null; then
+    rm -f "$sp" "$out"
+    echo "custom sleep gate could not be staged"
+    return 1
+  fi
+  : >"$out"
+  "$sp" >"$out" 2>/dev/null &
+  local pid=$! t=${swm_gateTimeout:-15} rc=0
+  while kill -0 "$pid" 2>/dev/null && [[ $t -gt 0 ]]; do sleep 1; t=$((t-1)); done
+  if kill -0 "$pid" 2>/dev/null; then
+    pkill -TERM -P "$pid" 2>/dev/null; kill -TERM "$pid" 2>/dev/null
+    sleep 1
+    pkill -KILL -P "$pid" 2>/dev/null; kill -KILL "$pid" 2>/dev/null
+    wait "$pid" 2>/dev/null
+    rc=124
+  else
+    wait "$pid"; rc=$?
+  fi
+  local reason=""
+  if [[ -s $out ]]; then
+    reason=$(awk 'NF { sub(/^[[:space:]]+/, ""); sub(/[[:space:]]+$/, ""); print; exit }' "$out" 2>/dev/null)
+    [[ ${#reason} -gt 200 ]] && reason="${reason:0:200}..."
+  fi
+  rm -f "$sp" "$out"
+  if [[ $rc -eq 0 ]]; then
+    return 0
+  elif [[ $rc -eq 124 ]]; then
+    echo "custom sleep gate timed out (${swm_gateTimeout}s)"
+    return 1
+  elif [[ $rc -eq 126 || $rc -eq 127 ]]; then
+    echo "custom sleep gate could not run (rc $rc)"
+    return 1
+  elif [[ -n $reason ]]; then
+    echo "$reason"
+    return 1
+  else
+    echo "custom sleep gate blocked (rc $rc)"
+    return 1
+  fi
 }
 
 swm_by_id_lookup() { # $1 = device -> basename of its /dev/disk/by-id entry, if any
@@ -2187,7 +2238,7 @@ swm_eval_checks() {
   # somebody is actually using the server, and after real use a full idle period
   # should start again.
   local checks="" name fn kind reason state d
-  local defs="inhibit:gate:swm_gate_inhibit schedule:gate:swm_gate_schedule parity:gate:swm_gate_parity pools:gate:swm_gate_pools mover:gate:swm_gate_mover vms:gate:swm_gate_vms process:gate:swm_gate_process media:gate:swm_gate_media network:gate:swm_act_network disks:activity:swm_act_disks sessions:activity:swm_act_sessions smb:activity:swm_act_smb hosts:activity:swm_act_ping"
+  local defs="inhibit:gate:swm_gate_inhibit schedule:gate:swm_gate_schedule parity:gate:swm_gate_parity pools:gate:swm_gate_pools mover:gate:swm_gate_mover vms:gate:swm_gate_vms process:gate:swm_gate_process media:gate:swm_gate_media custom:gate:swm_gate_custom network:gate:swm_act_network disks:activity:swm_act_disks sessions:activity:swm_act_sessions smb:activity:swm_act_smb hosts:activity:swm_act_ping"
   SWM_BLOCKED=""; SWM_ACTIVITY=""; SWM_BLOCKING_NAMES=""
   for d in $defs; do
     name=${d%%:*}; kind=${d#*:}; kind=${kind%%:*}; fn=${d##*:}
@@ -3261,7 +3312,7 @@ EOF
   # Unraid mounts /run noexec, and a script staged on a noexec filesystem fails
   # with rc 126 no matter how right its permissions look - which reads to a user
   # as "my script is broken" rather than "it was never allowed to run".
-  if [[ -n $swm_preScript$swm_postScript$swm_preUserScripts$swm_postUserScripts ]]; then
+  if [[ -n $swm_gateScript$swm_preScript$swm_postScript$swm_preUserScripts$swm_postUserScripts ]]; then
     mkdir -p "$SWM_EXEC" 2>/dev/null
     ( printf '#!/bin/bash\nexit 0\n' >"$SWM_EXEC/.exectest" ) 2>/dev/null
     chmod 755 "$SWM_EXEC/.exectest" 2>/dev/null
@@ -3609,6 +3660,21 @@ case "$1" in
     swm_neighbours_json "$2" ;;
   media-test)
     swm_media_count "$2" "$3" "$4" ;;
+  gate-test)
+    swm_load_config
+    [[ -n ${2:-} ]] && swm_gateScript=$2
+    if [[ -n ${3:-} ]]; then
+      swm_gateTimeout=$(swm_int "$3" 15)
+      [[ $swm_gateTimeout -lt 1 ]] && swm_gateTimeout=15
+      [[ $swm_gateTimeout -gt 60 ]] && swm_gateTimeout=60
+    fi
+    if [[ -z $swm_gateScript ]]; then
+      echo '{"ok":true,"blocked":false,"reason":"no script entered"}'
+    elif reason=$(swm_gate_custom); then
+      echo '{"ok":true,"blocked":false,"reason":""}'
+    else
+      echo "{\"ok\":true,\"blocked\":true,\"reason\":\"$(swm_json_escape "$reason")\"}"
+    fi ;;
   gpus)
     # read-only: which NVIDIA cards exist and whose they are right now
     swm_gpus ;;
@@ -3636,5 +3702,5 @@ case "$1" in
     swm_execute_sleep sleep "$2"
     swm_op_release ;;
   version) echo "sleepwake $version" ;;
-  *) echo "Usage: sleepwake start|stop|status|check|ready|sleep-now|inhibit <min|hold|release>|media-test <type> <url> <token>|cron-next <file>|gpus|integration <info|status|preflight|request-sleep [label]|request-status ID|latest>|version"; exit 1 ;;
+  *) echo "Usage: sleepwake start|stop|status|check|ready|sleep-now|inhibit <min|hold|release>|media-test <type> <url> <token>|gate-test [script] [timeout]|cron-next <file>|gpus|integration <info|status|preflight|request-sleep [label]|request-status ID|latest>|version"; exit 1 ;;
 esac

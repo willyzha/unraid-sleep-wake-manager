@@ -49,7 +49,7 @@ var SwmReport = {
    * nothing. The tick box overrides that either way. */
   showNet: null,
   names: {schedule:"_(Schedule)_", parity:"_(Parity / rebuild)_", pools:"_(Storage pools)_", mover:"_(Mover)_",
-          vms:"_(Virtual machines)_", process:"_(Processes)_", media:"_(Media streaming)_",
+          vms:"_(Virtual machines)_", process:"_(Processes)_", media:"_(Media streaming)_", custom:"_(Custom gate)_",
           disks:"_(Disk activity)_", network:"_(Network)_", inhibit:"_(Inhibit)_",
           sessions:"_(User sessions)_", smb:"_(SMB files)_", hosts:"_(Monitored hosts)_"},
 

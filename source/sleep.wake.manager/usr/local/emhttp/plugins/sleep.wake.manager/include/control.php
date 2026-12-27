@@ -82,6 +82,17 @@ switch ($_POST['action'] ?? '') {
     if ($r === 'ERR' || !preg_match('/^\d+$/', $r))
       reply(['ok'=>false,'error'=>'could not reach the server or the token was rejected']);
     reply(['ok'=>true,'count'=>(int)$r]);
+  case 'gate_test':
+    $raw = str_replace("\r", '', (string)($_POST['script'] ?? ''));
+    if (trim($raw) === '') reply(['ok'=>true,'blocked'=>false,'reason'=>'no script entered']);
+    $enc = urlencode($raw);
+    $to  = (int)($_POST['timeout'] ?? 15);
+    if ($to < 1) $to = 15;
+    if ($to > 60) $to = 60;
+    exec("$bin gate-test ".escapeshellarg($enc).' '.escapeshellarg((string)$to).' 2>/dev/null', $o);
+    $j = json_decode(implode('', $o), true);
+    if (!is_array($j)) reply(['ok'=>false,'error'=>'could not run the gate script']);
+    reply($j);
   default:
     reply(['ok'=>false,'error'=>'unknown action']);
 }

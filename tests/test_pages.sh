@@ -228,6 +228,8 @@ assert_eq 1 "$(grep -cE '^\.swm-strip\{' "$PLUG/sleepwake.css")" \
 for pg in SleepWakeStatus.page Sleep.php SleepWakeReport.page; do
   assert_rc 0 "the storage pools gate is named on $pg" \
     grep -q 'pools:"_(Storage pools)_"' "$PLUG/$pg"
+  assert_rc 0 "the custom gate is named on $pg" \
+    grep -q 'custom:"_(Custom gate)_"' "$PLUG/$pg"
 done
 
 # The settings summary: a button beside Default, and an overlay of its own

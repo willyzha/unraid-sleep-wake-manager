@@ -97,11 +97,17 @@ if (isset($_POST['arrayExclude'])) {
   }
   $_POST['arrayExclude'] = implode(',', array_unique($slots));
 }
-foreach (['idleMinutes'=>30,'minSleep'=>15,'preTimeout'=>120,'holdoff'=>10,'maxSleepHours'=>0, 'userScriptWarnMinutes'=>30, 'userScriptCeiling'=>0,'wakeLeadMinutes'=>10] as $k => $dflt) {
+foreach (['idleMinutes'=>30,'minSleep'=>15,'preTimeout'=>120,'gateTimeout'=>15,'holdoff'=>10,'maxSleepHours'=>0, 'userScriptWarnMinutes'=>30, 'userScriptCeiling'=>0,'wakeLeadMinutes'=>10] as $k => $dflt) {
   if (isset($_POST[$k]) && !preg_match('/^\d+$/', $_POST[$k])) $_POST[$k] = (string)$dflt;
 }
 if (isset($_POST['idleMinutes']) && (int)$_POST['idleMinutes'] < 1) $_POST['idleMinutes'] = '30';
 if (isset($_POST['preTimeout']) && (int)$_POST['preTimeout'] < 5) $_POST['preTimeout'] = '120';
+if (isset($_POST['gateTimeout'])) {
+  $gt = (int)$_POST['gateTimeout'];
+  if ($gt < 1) $gt = 15;
+  if ($gt > 60) $gt = 60;
+  $_POST['gateTimeout'] = (string)$gt;
+}
 if (isset($_POST['netThresholdKB']) && $_POST['netThresholdKB'] !== '' && !preg_match('/^\d+$/', $_POST['netThresholdKB'])) $_POST['netThresholdKB'] = '';
 // power figures: plain numbers (watts may be decimal, rate usually is)
 foreach (['powerIdleW','powerSleepW','powerRate'] as $k) {
@@ -137,5 +143,9 @@ if (($_POST['service'] ?? '') === '3') {
 
 foreach (['preScript','postScript'] as $k) {
   $_POST[$k] = urlencode(str_replace("\r", '', $_POST[$k] ?? ''));
+}
+if (isset($_POST['gateScript'])) {
+  $g = str_replace("\r", '', $_POST['gateScript']);
+  $_POST['gateScript'] = trim($g) === '' ? '' : urlencode($g);
 }
 ?>

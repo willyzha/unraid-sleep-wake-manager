@@ -41,7 +41,7 @@
 .swm-relay-row{display:flex;align-items:center;gap:6px;margin:2px 0;flex-wrap:wrap}
 .swm-relay-row .swm-mac{width:170px;max-width:100%}
 .swm-relay-row .swm-name{width:180px;max-width:100%}
-textarea[name=preScript],textarea[name=postScript]{max-width:100%}
+textarea[name=gateScript],textarea[name=preScript],textarea[name=postScript]{max-width:100%}
 .swm-daychip:focus{outline:2px solid #e8a33d;outline-offset:2px}
 .swm-us-row{display:block;text-align:left;margin:2px 0}
 .swm-us-row a{margin-left:4px;text-decoration:none}
