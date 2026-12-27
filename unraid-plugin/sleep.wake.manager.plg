@@ -3,21 +3,24 @@
 <!DOCTYPE PLUGIN [
 <!ENTITY name      "sleep.wake.manager">
 <!ENTITY author    "SpaceinvaderOne">
-<!ENTITY version   "2026.12.14.1508">
+<!ENTITY version   "2026.12.27.1315">
 <!ENTITY launch    "Settings/SleepWake">
 <!-- Base URL for plugin updates and package downloads. -->
-<!ENTITY repo      "https://raw.githubusercontent.com/SpaceinvaderOne/unraid-sleep-wake-manager/main">
+<!ENTITY repo      "https://raw.githubusercontent.com/willyzha/unraid-sleep-wake-manager/personal">
 <!ENTITY pluginURL "&repo;/unraid-plugin/&name;.plg">
 <!ENTITY packURL   "&repo;/packages/pluginmain/&name;-&version;-x86_64.txz">
 <!ENTITY source    "/boot/config/plugins/&name;/&name;">
 <!-- Version and checksum must describe the package named by this manifest. -->
-<!ENTITY MD5       "a7b2c8ee48ffd250ca4e98586576ffa7">
+<!ENTITY MD5       "0263c1550d02d156598011d042029bcc">
 ]>
 
 <PLUGIN name="&name;" author="&author;" version="&version;" launch="&launch;" pluginURL="&pluginURL;" min="7.0.0">
 
 <CHANGES>
 ##Sleep &amp; Wake Manager
+
+###2026.12.27.1315
+- Personal fork build (`willyzha/unraid-sleep-wake-manager` `personal`, upstream `4f76a06` + `fix/jellyfin-auth-header,feat/custom-gate-script`).
 
 ###2026.12.14
 - The NVIDIA driver is no longer unloaded before a shutdown, only before sleep.
