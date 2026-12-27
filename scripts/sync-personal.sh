@@ -15,6 +15,7 @@ BRANCH="personal"
 FEATURE_BRANCHES=(
   "fix/jellyfin-auth-header"
   "feat/custom-gate-script"
+  "feat/mqtt-status"
 )
 
 PUSH=1
@@ -71,6 +72,7 @@ if (( RUN_TESTS == 1 )); then
   echo "==> Running core bash test suites..."
   bash tests/test_media.sh
   bash tests/test_custom_gate.sh
+  bash tests/test_mqtt.sh
   bash tests/test_pages.sh
   bash tests/test_check.sh
   bash tests/test_safety_defaults.sh
