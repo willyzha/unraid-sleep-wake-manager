@@ -108,6 +108,11 @@ function swm_summary_rows() {
       }
       return $on ? implode('; ', $on) : 'none';
     }],
+    ['Idle conditions', 'Custom sleep gate script', ['gateScript','gateTimeout'], function($c) {
+      $s = swm_mask_script($c['gateScript'] ?? '');
+      if ($s === 'not set') return 'not set';
+      return $s.', timeout '.$c['gateTimeout'].'s';
+    }],
 
     ['Virtual machines', 'VM handling', ['vmMode','vmPolicies'], function($c) {
       $mode = (string)($c['vmMode'] ?? 'policy');

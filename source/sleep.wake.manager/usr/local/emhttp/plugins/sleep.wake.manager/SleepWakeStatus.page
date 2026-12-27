@@ -29,7 +29,7 @@ var SwmStatus = {
   ctl: '/plugins/<?=$swm?>/include/control.php',
   csrf: '<?=htmlspecialchars($swmCsrf)?>',
   names: {inhibit:"_(Inhibit)_", schedule:"_(Schedule)_", parity:"_(Parity / rebuild)_", pools:"_(Storage pools)_", mover:"_(Mover)_",
-          vms:"_(Virtual machines)_", process:"_(Processes)_", media:"_(Media streaming)_",
+          vms:"_(Virtual machines)_", process:"_(Processes)_", media:"_(Media streaming)_", custom:"_(Custom gate)_",
           disks:"_(Disk activity)_", network:"_(Network)_",
           sessions:"_(User sessions)_", smb:"_(SMB files)_", hosts:"_(Monitored hosts)_"},
 
@@ -237,6 +237,9 @@ var SwmStatus = {
         break;
       case 'media':
         t = '_(Nothing to fix here, somebody was watching something)_.';
+        break;
+      case 'custom':
+        t = '_(Your custom sleep gate script returned non-zero. Review or test it under)_ <b>_(Custom sleep gate script)_</b>.';
         break;
       case 'inhibit':
         t = '_(Sleep was held off by hand. You can release it on this page)_.';

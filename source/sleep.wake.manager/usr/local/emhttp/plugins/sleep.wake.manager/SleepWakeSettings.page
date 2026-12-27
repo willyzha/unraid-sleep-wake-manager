@@ -518,6 +518,14 @@ _(Stay awake while media is streaming)_:
 > _(Blocks sleep while a Plex, Emby or Jellyfin server has something actively playing (an idle but connected app doesn't count). Enter the server's URL and an access token/API key. Plex: the X-Plex-Token (see Plex support: "Finding an authentication token"). Emby/Jellyfin: create an API key under Dashboard - API Keys. Use "test" to confirm the connection and see the current stream count. This is the right way to keep the server awake while someone is watching - don't add a media server to the process list, because its main program runs all the time)_.
 :end
 
+_(Custom sleep gate script)_:
+: <textarea name="gateScript" rows="3" cols="80" wrap="off" placeholder="_(exit 0 to allow sleep; non-zero blocks sleep and prints reason)_"><?=htmlspecialchars(urldecode($cfg['gateScript']))?></textarea>
+  <span class="swm-inline" style="display:flex;margin-top:4px">_(timeout)_ <input type="number" name="gateTimeout" min="1" max="60" value="<?=$cfg['gateTimeout']?>" class="narrow"> _(seconds)_ <input type="button" value="_(test now)_" onclick="SwmSettings.gateTest(this)"> <span class="swm-live" id="swm-gatelive"></span></span>
+
+:swm_gatescript_plug:
+> _(Optional shell script checked every minute alongside the other idle conditions. Exit 0 to allow sleep, or exit non-zero to freeze the countdown - the first non-empty line printed to stdout is shown on the Status tab as the blocking reason. Use this for apps, APIs or queues that aren't covered by the built-in checks (or call a script file on flash). A script that times out or fails to run blocks sleep rather than letting it slip through)_.
+:end
+
 <div class="swm-section" data-sect="vms" data-open="0" data-hint="_(pause, shut down or block sleep, per VM)_">_(Virtual machines)_</div>
 
 _(VM handling)_:
@@ -1234,6 +1242,24 @@ var SwmSettings = {
         if (r.ok) res.html('<span class="swm-check-ok">&#10003; _(connected)_ &mdash; ' + r.count + ' _(active now)_</span>');
         else res.html('<span class="swm-check-bad">&#10007; ' + SwmSettings.esc(r.error || '_(failed)_') + '</span>');
       }, function() { res.html('<span class="swm-check-bad">&#10007; _(request failed)_</span>'); });
+  },
+  gateTest: function(btn) {
+    var script = $('textarea[name=gateScript]').val() || '';
+    var timeout = $('input[name=gateTimeout]').val() || '15';
+    var res = $('#swm-gatelive');
+    if (!script.trim()) { res.text('_(no script entered)_'); return; }
+    if (btn) btn.disabled = true;
+    res.text('_(testing)_...');
+    SwmSettings.ctlPost({action:'gate_test', script: script, timeout: timeout},
+      function(r) {
+        if (btn) btn.disabled = false;
+        if (!r || !r.ok) res.html('<span class="swm-check-bad">&#10007; ' + SwmSettings.esc((r && r.error) || '_(failed)_') + '</span>');
+        else if (r.blocked) res.html('<span class="swm-check-bad">&#10007; _(blocked)_ &mdash; ' + SwmSettings.esc(r.reason || '_(non-zero exit)_') + '</span>');
+        else res.html('<span class="swm-check-ok">&#10003; _(open (sleep allowed))_</span>');
+      }, function() {
+        if (btn) btn.disabled = false;
+        res.html('<span class="swm-check-bad">&#10007; _(request failed)_</span>');
+      });
   },
   browseProcs: function(btn) {
     var oldVal = btn ? btn.value : '';

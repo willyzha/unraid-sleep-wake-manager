@@ -47,6 +47,7 @@ function swm_knowledge_settings() {
     'Stay awake while these hosts respond' => "ping targets; any reply resets the countdown (e.g. keep the server up while a desktop is on).",
     'Stay awake while these processes run' => "process name patterns checked with pgrep; a match freezes the countdown.",
     'Stay awake while media is streaming' => "asks Plex/Emby/Jellyfin for ACTIVE playback sessions via their APIs; an idle open app does not count. An unreachable media server never blocks sleep.",
+    'Custom sleep gate script' => "optional shell script run every minute as a sleep gate; exit 0 allows sleep, non-zero freezes the countdown and displays the first stdout line as the reason. Timeout and execution errors fail closed (block sleep).",
     'VM handling' => "ignore (VMs never considered) | block (any running VM blocks sleep) | per VM: each VM gets pause (suspend+resume, clock resynced via guest agent), shutdown (stopped before sleep, started after wake), or block. VMs with passed-through hardware default to block.",
     'NVIDIA GPU sleep fix' => "host-owned NVIDIA cards usually wedge over suspend. This stops GPU containers, unloads the nvidia driver before sleep, reloads it and restarts those containers after wake. It does nothing on a shutdown. Its failure mode setting: cancel sleep, or sleep anyway.",
     'Run these user scripts before sleep' => "User Scripts plugin scripts run before sleeping; conditions keep being watched and the sleep is abandoned if the server becomes busy while they run.",
