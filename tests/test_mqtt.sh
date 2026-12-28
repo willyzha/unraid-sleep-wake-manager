@@ -155,8 +155,23 @@ try:
     assert "homeassistant/sensor/unraid_sleep/status/config" in topics
     assert "homeassistant/sensor/unraid_sleep/summary/config" in topics
     st = last_state(b)
-    assert st["status"] == "IDLE" and st["display_status"] == "Sleeping in ~12m", st
+    assert st["status"] == "IDLE" and st["display_status"] == "Sleeping in 12m", st
     assert st["last_sleep"].startswith("2026-") and st["last_wake"].startswith("2026-"), st
+
+    # Shutdown countdown & Monitor mode
+    run_pub(b.port, "cycle", {
+        "state": "counting", "timer": 5, "idleMinutes": 15, "action": "shutdown",
+        "checks": [],
+    }, discovery="no")
+    st = last_state(b)
+    assert st["display_status"] == "Shutting down in 5m", st
+
+    run_pub(b.port, "cycle", {
+        "state": "counting", "timer": 7, "idleMinutes": 15, "action": "sleep", "monitor": "yes",
+        "checks": [],
+    }, discovery="no")
+    st = last_state(b)
+    assert st["display_status"] == "Monitor (7m left)", st
 
     # WAITING_VM
     run_pub(b.port, "cycle", {
@@ -177,23 +192,75 @@ try:
     # BLOCKED custom gate
     run_pub(b.port, "cycle", {
         "state": "blocked", "timer": 15, "idleMinutes": 15, "action": "sleep",
-        "checks": [{"name": "custom", "state": "blocked", "reason": "qBittorrent downloading (512 KB/s)"}],
+        "checks": [{"name": "custom", "state": "blocked", "reason": "Downloading (qBit)"}],
     }, discovery="no")
     st = last_state(b)
-    assert st["status"] == "BLOCKED" and st["display_status"] == "qBittorrent downloading (512 KB/s)", st
+    assert st["status"] == "BLOCKED" and st["display_status"] == "Downloading (qBit)", st
 
-    # BLOCKED inhibit settling
+    # BLOCKED process (concise labels)
+    run_pub(b.port, "cycle", {
+        "state": "blocked", "timer": 15, "idleMinutes": 15, "action": "sleep",
+        "checks": [{"name": "process", "state": "blocked", "reason": "process 'jellyfin-ffmpeg' is running"}],
+    }, discovery="no")
+    assert last_state(b)["display_status"] == "Jellyfin transcode"
+
+    run_pub(b.port, "cycle", {
+        "state": "blocked", "timer": 15, "idleMinutes": 15, "action": "sleep",
+        "checks": [{"name": "process", "state": "blocked", "reason": "process '/usr/bin/HandBrakeCLI' is running"}],
+    }, discovery="no")
+    assert last_state(b)["display_status"] == "Running HandBrakeCLI"
+
+    # BLOCKED sessions (local console vs SSH)
+    run_pub(b.port, "cycle", {
+        "state": "active", "timer": 15, "idleMinutes": 15, "action": "sleep",
+        "checks": [{"name": "sessions", "state": "active", "reason": "local console session active"}],
+    }, discovery="no")
+    assert last_state(b)["display_status"] == "Local console active"
+
+    run_pub(b.port, "cycle", {
+        "state": "active", "timer": 15, "idleMinutes": 15, "action": "sleep",
+        "checks": [{"name": "sessions", "state": "active", "reason": "remote SSH/telnet session active"}],
+    }, discovery="no")
+    assert last_state(b)["display_status"] == "SSH session open"
+
+    # BLOCKED hosts (concise)
+    run_pub(b.port, "cycle", {
+        "state": "active", "timer": 15, "idleMinutes": 15, "action": "sleep",
+        "checks": [{"name": "hosts", "state": "active", "reason": "host 192.0.2.5 is responding"}],
+    }, discovery="no")
+    assert last_state(b)["display_status"] == "Host online"
+
+    # BLOCKED inhibit settling alone vs alongside active media
     run_pub(b.port, "cycle", {
         "state": "blocked", "timer": 15, "idleMinutes": 15, "action": "sleep",
         "checks": [{"name": "inhibit", "state": "blocked", "reason": "settling after waking - 9 min left"}],
     }, discovery="no")
     st = last_state(b)
-    assert st["status"] == "BLOCKED" and st["display_status"] == "Just woke up", st
+    assert st["status"] == "BLOCKED" and st["display_status"] == "Just woke up (9m)", st
+
+    run_pub(b.port, "cycle", {
+        "state": "blocked", "timer": 15, "idleMinutes": 15, "action": "sleep",
+        "checks": [
+            {"name": "inhibit", "state": "blocked", "reason": "settling after waking - 9 min left"},
+            {"name": "media", "state": "blocked", "reason": "Jellyfin: 1 active stream(s)"},
+        ],
+    }, discovery="no")
+    assert last_state(b)["display_status"] == "Jellyfin playing"
+
+    # Manual inhibit takes priority over media
+    run_pub(b.port, "cycle", {
+        "state": "blocked", "timer": 15, "idleMinutes": 15, "action": "sleep",
+        "checks": [
+            {"name": "inhibit", "state": "blocked", "reason": "sleep inhibited (45 min remaining)"},
+            {"name": "media", "state": "blocked", "reason": "Jellyfin: 1 active stream(s)"},
+        ],
+    }, discovery="no")
+    assert last_state(b)["display_status"] == "Sleep paused (45m)"
 
     # sleep and waking phases
     run_pub(b.port, "sleep", {}, discovery="no")
     st = last_state(b)
-    assert st["status"] == "SLEEPING" and st["display_status"] == "Sleeping · Tap to wake", st
+    assert st["status"] == "SLEEPING" and st["display_status"] == "Sleeping", st
 
     run_pub(b.port, "waking", {}, discovery="no")
     st = last_state(b)

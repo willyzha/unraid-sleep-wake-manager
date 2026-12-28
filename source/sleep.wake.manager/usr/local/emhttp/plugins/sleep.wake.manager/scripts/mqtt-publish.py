@@ -113,6 +113,13 @@ def _extract_vm_name(reason: str) -> str:
     return reason.strip() or "VM"
 
 
+def _is_wake_holdoff(check: dict) -> bool:
+    return (
+        str(check.get("name") or "") == "inhibit"
+        and "settling after waking" in str(check.get("reason") or "").lower()
+    )
+
+
 def _format_check_label(name: str, reason: str) -> str:
     r = reason.strip()
     rl = r.lower()
@@ -127,12 +134,22 @@ def _format_check_label(name: str, reason: str) -> str:
         if "backup.php" in rl:
             return "Backup running"
         if "jellyfin-ffmpeg" in rl:
-            return "Jellyfin transcoding"
-        return r or "Process active"
+            return "Jellyfin transcode"
+        if "cannot check for" in rl:
+            return "Invalid process rule"
+        m = re.search(r"'([^']+)'", r)
+        if m:
+            proc = os.path.basename(m.group(1).strip()) or m.group(1).strip()
+            if len(proc) > 16:
+                proc = proc[:15] + "…"
+            return f"Running {proc}"
+        return "Process active"
     if name == "inhibit":
+        m = re.search(r"(\d+)\s*min", rl)
+        mins = f" ({m.group(1)}m)" if m else ""
         if "settling after waking" in rl:
-            return "Just woke up"
-        return "Sleep inhibited"
+            return f"Just woke up{mins}"
+        return f"Sleep paused{mins}"
     if name == "vms":
         return f"Waiting on {_extract_vm_name(r)}"
     if name == "mover":
@@ -144,13 +161,15 @@ def _format_check_label(name: str, reason: str) -> str:
     if name == "smb":
         return "File share in use"
     if name == "sessions":
+        if "local console" in rl:
+            return "Local console active"
         return "SSH session open"
     if name == "disks":
         return "Disks active"
     if name == "network":
         return "Network busy"
     if name == "hosts":
-        return "Monitored host online"
+        return "Host online"
     if name == "schedule":
         return "Outside sleep window"
     return r or name or "Blocked"
@@ -181,7 +200,7 @@ def _build_state_payload(phase: str, data: dict, last_sleep_raw: str, last_wake_
 
     if phase == "sleep":
         status = "SLEEPING"
-        display_status = "Sleeping · Tap to wake"
+        display_status = "Sleeping"
     elif phase == "shutdown":
         status = "SHUTTING_DOWN"
         display_status = "Shutting down…"
@@ -192,23 +211,27 @@ def _build_state_payload(phase: str, data: dict, last_sleep_raw: str, last_wake_
         if swm_state == "counting" and not bad:
             status = "IDLE"
             rem = max(timer_min, 1)
-            if action == "shutdown":
-                display_status = f"Shutting down in ~{rem}m"
+            if str(data.get("monitor") or "") == "yes":
+                display_status = f"Monitor ({rem}m left)"
+            elif action == "shutdown":
+                display_status = f"Shutting down in {rem}m"
             else:
-                display_status = f"Sleeping in ~{rem}m"
+                display_status = f"Sleeping in {rem}m"
         elif len(bad) == 1 and bad[0].get("name") == "vms":
             status = "WAITING_VM"
             display_status = f"Waiting on {_extract_vm_name(str(bad[0].get('reason') or ''))}"
         elif bad:
             status = "BLOCKED"
-            by_name = {str(c.get("name") or ""): c for c in bad}
+            non_holdoff = [c for c in bad if not _is_wake_holdoff(c)]
+            candidates = non_holdoff if non_holdoff else bad
+            by_name = {str(c.get("name") or ""): c for c in candidates}
             chosen = None
             for prio in CHECK_PRIORITY:
                 if prio in by_name:
                     chosen = by_name[prio]
                     break
             if chosen is None:
-                chosen = bad[0]
+                chosen = candidates[0]
             display_status = _format_check_label(
                 str(chosen.get("name") or ""),
                 str(chosen.get("reason") or ""),
