@@ -3,7 +3,7 @@
 <!DOCTYPE PLUGIN [
 <!ENTITY name      "sleep.wake.manager">
 <!ENTITY author    "SpaceinvaderOne">
-<!ENTITY version   "2026.12.27.1448">
+<!ENTITY version   "2026.12.27.1755">
 <!ENTITY launch    "Settings/SleepWake">
 <!-- Base URL for plugin updates and package downloads. -->
 <!ENTITY repo      "https://raw.githubusercontent.com/willyzha/unraid-sleep-wake-manager/personal">
@@ -11,13 +11,16 @@
 <!ENTITY packURL   "&repo;/packages/pluginmain/&name;-&version;-x86_64.txz">
 <!ENTITY source    "/boot/config/plugins/&name;/&name;">
 <!-- Version and checksum must describe the package named by this manifest. -->
-<!ENTITY MD5       "53fb4937a3644f5c471c6e691d123dfe">
+<!ENTITY MD5       "863260adaf9a236b5fb8dee1653a3a1a">
 ]>
 
 <PLUGIN name="&name;" author="&author;" version="&version;" launch="&launch;" pluginURL="&pluginURL;" min="7.0.0">
 
 <CHANGES>
 ##Sleep &amp; Wake Manager
+
+###2026.12.27.1755
+- Personal fork build (`willyzha/unraid-sleep-wake-manager` `personal`, upstream `4f76a06` + `fix/jellyfin-auth-header,feat/custom-gate-script,feat/mqtt-status`).
 
 ###2026.12.27.1448
 - Personal fork build (`willyzha/unraid-sleep-wake-manager` `personal`, upstream `4f76a06` + `fix/jellyfin-auth-header,feat/custom-gate-script,feat/mqtt-status`).
