@@ -2734,7 +2734,7 @@ swm_mqtt_publish() { # $1 = cycle | sleep | shutdown | waking
   command -v python3 >/dev/null 2>&1 || return 0
   [[ -f $SWM_SCRIPTS/mqtt-publish.py ]] || return 0
   local phase=${1:-cycle} ls lw
-  ls=$(head -1 "$SWM_RUN/last.suspend" 2>/dev/null || true)
+  ls=$(head -1 "$SWM_RUN/last.sleep_start" 2>/dev/null || head -1 "$SWM_RUN/last.suspend" 2>/dev/null || true)
   lw=$(head -1 "$SWM_RUN/last.wake" 2>/dev/null || true)
   SWM_MQTT_PASS="$swm_mqttPass" python3 "$SWM_SCRIPTS/mqtt-publish.py" \
     --host "$swm_mqttHost" \
@@ -3103,6 +3103,7 @@ swm_execute_sleep() { # $1 action, $2 request id or "", $3 auto or "" -> 0 slept
   local SWM_SLEEP_BY=""
   [[ -n $rid ]] && SWM_SLEEP_BY=$(swm_req_field "$rid" source)
   [[ -n $rid ]] && swm_req_update "$rid" suspending suspend "" "Entering suspend now - the server will drop off the network"
+  echo "$(swm_now)" >"$SWM_RUN/last.sleep_start"
   swm_mqtt_publish "$action"
   if swm_do_suspend "$action"; then
     echo "$(swm_now)" >"$SWM_RUN/last.suspend"
